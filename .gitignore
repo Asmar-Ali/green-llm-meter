@@ -1,0 +1,26 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+.cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Notebooks (may hold outputs)
+*.ipynb
+.ipynb_checkpoints/
+
+# Audio and video
+*.m4a
+*.mp3
+*.mp4
+*.wav
+
+# OS / editor
+.DS_Store
+.vscode/
+.claude/

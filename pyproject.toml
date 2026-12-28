@@ -1,0 +1,22 @@
+[project]
+name = "green-llm-meter"
+version = "0.1.0"
+description = "Energy, carbon, cost and quality of five versions of one RAG pipeline"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ecologits[anthropic]==0.12.0",
+    "fastembed",
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "python-dotenv",
+    "beautifulsoup4",
+    "lxml",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

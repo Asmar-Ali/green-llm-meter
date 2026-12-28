@@ -1,0 +1,11 @@
+id,question_a,question_b,should_hit
+t01,How do I get a high-risk system CE marked?,What are the steps to obtain a CE marking for high-risk AI?,yes
+t02,Which AI systems count as biometrics under Annex III?,What biometric AI is listed in Annex III?,yes
+t03,What does the scientific panel of independent experts do?,What is the role of the independent scientific panel?,yes
+t04,How does the Act define an AI system?,What is the definition of an AI system in the Act?,yes
+t05,Who carries out a fundamental rights impact assessment?,Which organisations must do a fundamental rights impact assessment?,yes
+t06,What does Article 5 cover?,What does Article 6 cover?,no
+t07,What must importers of high-risk AI check?,What must notified bodies of high-risk AI check?,no
+t08,What is the maximum fine for prohibited practices?,What is the maximum fine for breaking transparency rules?,no
+t09,How does the Act define a provider?,How does the Act define an importer?,no
+t10,When do the rules for Annex III systems apply?,When do the rules for Annex I systems apply?,no
