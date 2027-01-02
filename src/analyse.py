@@ -1,7 +1,10 @@
 """Charts from the saved results.
 
-uv run python src/analyse.py   # results/pilot_chart.png from the pilot and hard runs
+uv run python src/analyse.py        # results/pilot_chart.png from the pilot and hard runs
+uv run python src/analyse.py full   # tables and both charts from the full run
 """
+
+import argparse
 
 import matplotlib
 
@@ -123,4 +126,11 @@ def pilot_chart() -> None:
 
 
 if __name__ == "__main__":
-    pilot_chart()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", nargs="?", choices=["pilot", "full"], default="pilot")
+    if parser.parse_args().name == "full":
+        import analyse_full
+
+        analyse_full.full_analysis()
+    else:
+        pilot_chart()

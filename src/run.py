@@ -5,6 +5,7 @@ uv run python src/run.py pilot                 # 5 questions x 5 variants
 uv run python src/run.py baseline [--limit 5]  # baseline over data/questions.csv
 uv run python src/run.py hard                  # the 10 harder questions x 5 variants
 uv run python src/run.py full                  # all questions x 5 variants x 3 runs
+uv run python src/run.py full --resume         # continue a run that stopped partway
 """
 
 import argparse
@@ -16,6 +17,7 @@ from pathlib import Path
 import config
 import corpus
 import meter
+import resume
 from pipeline import Index
 from variants import VARIANTS, Run
 
@@ -86,14 +88,22 @@ def pilot_questions(questions: list[dict], size: int = 5) -> list[dict]:
 def prepare_outputs(paths: list[Path], overwrite: bool) -> None:
     existing = [path.name for path in paths if path.exists()]
     if existing and not overwrite:
-        raise SystemExit(f"{', '.join(existing)} already exists. Pass --overwrite to replace.")
+        raise SystemExit(
+            f"{', '.join(existing)} already exists. "
+            "Pass --resume to continue or --overwrite to replace."
+        )
     for path in paths:
         path.unlink(missing_ok=True)
         path.parent.mkdir(parents=True, exist_ok=True)
 
 
 def run_variants(
-    name: str, questions: list[dict], variants: tuple[str, ...], repeats: int, overwrite: bool
+    name: str,
+    questions: list[dict],
+    variants: tuple[str, ...],
+    repeats: int,
+    overwrite: bool,
+    resuming: bool = False,
 ) -> None:
     index = Index.load()
     log = config.RESULTS_DIR / f"{name}.csv"
@@ -101,17 +111,40 @@ def run_variants(
     client = meter.make_client()
     # Embedded once, locally; every variant uses the same question vectors.
     vectors = corpus.embed_texts([q["question"] for q in questions], "search_query")
-    prepare_outputs([log, answers], overwrite)
+    saved = {}
+    if resuming:
+        saved = {resume.key(record): record for record in resume.saved_records(answers)}
+    else:
+        prepare_outputs([log, answers], overwrite)
 
-    stamp = new_run_id()
-    total = len(questions) * len(variants) * repeats
-    done = 0
+    stamps = {run_id.rsplit("-", 1)[0] for run_id, _, _ in saved}
+    stamp = stamps.pop() if stamps else new_run_id()
+    planned = {
+        (f"{stamp}-{repeat}", variant, question["id"])
+        for repeat in range(1, repeats + 1)
+        for question in questions
+        for variant in variants
+    }
+    if not saved.keys() <= planned:
+        raise SystemExit(
+            f"{answers.name} does not match this run: check --limit and the questions file."
+        )
+    if resuming:
+        dropped = resume.discard_unfinished(log, set(saved))
+        print(f"Resuming: {len(saved)} answers saved, {dropped} unfinished calls set aside.")
+    total = len(planned)
+    done = len(saved)
     for repeat in range(1, repeats + 1):
         run = Run(client, index, log, f"{stamp}-{repeat}")  # a new run has an empty cache
         for position, (question, vector) in enumerate(zip(questions, vectors)):
             # Variants take turns, and turns going first, so time of day affects all equally.
             shift = (position + repeat) % len(variants)
             for variant in variants[shift:] + variants[:shift]:
+                if earlier := saved.get((run.run_id, variant, question["id"])):
+                    # Put back what the cache held when the run stopped.
+                    if variant == "cache" and not earlier["cached_from"]:
+                        run.cache.add(vector, earlier)
+                    continue
                 record = run.answer(variant, question, vector)
                 with answers.open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -126,20 +159,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["smoke", *ANSWER_SETS])
     parser.add_argument("--limit", type=int, help="only the first N questions (not for pilot)")
-    parser.add_argument("--overwrite", action="store_true", help="replace earlier results")
+    existing = parser.add_mutually_exclusive_group()
+    existing.add_argument("--overwrite", action="store_true", help="replace earlier results")
+    existing.add_argument("--resume", action="store_true", help="continue a stopped run")
     args = parser.parse_args()
+    mode = (args.overwrite, args.resume)
     if args.command == "smoke":
         smoke()
     elif args.command == "pilot":
-        run_variants("pilot", pilot_questions(load_questions()), VARIANTS, 1, args.overwrite)
+        run_variants("pilot", pilot_questions(load_questions()), VARIANTS, 1, *mode)
     elif args.command == "hard":
         questions = load_questions(config.HARD_QUESTIONS_CSV)[: args.limit]
-        run_variants("hard", questions, VARIANTS, 1, args.overwrite)
+        run_variants("hard", questions, VARIANTS, 1, *mode)
     elif args.command == "baseline":
         run_variants(
-            "baseline", load_questions()[: args.limit], ("baseline",), 1, args.overwrite
+            "baseline", load_questions()[: args.limit], ("baseline",), 1, *mode
         )
     else:
         run_variants(
-            "full", load_questions()[: args.limit], VARIANTS, config.REPEATS, args.overwrite
+            "full", load_questions()[: args.limit], VARIANTS, config.REPEATS, *mode
         )

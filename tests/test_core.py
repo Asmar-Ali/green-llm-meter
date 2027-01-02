@@ -7,6 +7,7 @@ import re
 import numpy as np
 import pytest
 
+import analyse_full
 import config
 import corpus
 import judge
@@ -271,3 +272,88 @@ def test_pilot_then_judge_end_to_end(tmp_path, monkeypatch):
 @pytest.mark.parametrize("reply, score", [("5", 5), (" 3.\n", 3), ("Score: 4", None), ("10", None)])
 def test_judge_accepts_only_a_bare_score(reply, score):
     assert judge.parse_score(reply) == score
+
+
+class Stopped(Exception):
+    pass
+
+
+def stop_after(client, limit):
+    """Make the client fail after `limit` calls, as when the plan limit is reached."""
+    create = client.create
+    left = [limit]
+
+    def limited(**request):
+        if not left[0]:
+            raise Stopped
+        left[0] -= 1
+        return create(**request)
+
+    client.messages = type("Messages", (), {"create": staticmethod(limited)})
+
+
+def test_resume_finishes_the_run_and_the_judging_then_analyses_it(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    monkeypatch.setattr(config, "RESULTS_DIR", results)
+    questions = run.pilot_questions(run.load_questions())
+    vectors = np.eye(768, dtype=np.float32)[[0, 1, 2, 3, 0]]
+    monkeypatch.setattr(corpus, "embed_texts", lambda texts, kind: vectors)
+
+    def use(limit=None):
+        client, seen = fake_client(text="4")
+        if limit is not None:
+            stop_after(client, limit)
+        monkeypatch.setattr(meter, "make_client", lambda: client)
+        return seen
+
+    def start(resuming):
+        run.run_variants("full", questions, variants.VARIANTS, 2, False, resuming)
+
+    # 11 calls stops between a routing answer's two calls or between two answers.
+    for limit in (11, 30):
+        use(limit)
+        with pytest.raises(Stopped):
+            start(resuming=limit != 11)
+    with (results / "full_answers.jsonl").open("a") as handle:
+        handle.write('{"run_id": "cut off')
+    use()
+    start(resuming=True)
+
+    rows = read_rows(results / "full.csv")
+    records = [json.loads(line) for line in (results / "full_answers.jsonl").read_text().splitlines()]
+    assert len(records) == len({(r["run_id"], r["variant"], r["question_id"]) for r in records}) == 50
+    assert len(rows) == 60  # 50 answers and 10 router calls, none counted twice
+    assert sum(row["cache_hit"] == "yes" for row in rows) == 2  # the cache survived the stops
+    assert len({row["run_id"] for row in rows}) == 2
+
+    with pytest.raises(SystemExit, match="0 of 50 answers are judged"):
+        analyse_full.full_analysis(questions, repeats=2)
+    use(7)
+    with pytest.raises(Stopped):
+        judge.judge("full", False)
+    seen = use()
+    judge.judge("full", False, resuming=True)
+    assert seen["calls"] == 43
+    assert len(read_rows(results / "full_scores.csv")) == 50
+    assert len(read_rows(results / "full_judge.csv")) == 50
+
+    analyse_full.full_analysis(questions, repeats=2)
+    text = (results / "full_summary.md").read_text()
+    assert "Cache: 2 hits (0 false) with 2 paraphrases asked." in text
+    assert (results / "full_energy.png").exists() and (results / "full_scatter.png").exists()
+
+
+def test_resume_sets_aside_a_call_with_no_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path)
+    questions = run.load_questions()[:1]
+    monkeypatch.setattr(corpus, "embed_texts", lambda texts, kind: np.eye(768, dtype=np.float32)[:1])
+    client, _ = fake_client(text="hard")
+    stop_after(client, 1)  # the router answers, the generation call fails
+    monkeypatch.setattr(meter, "make_client", lambda: client)
+    with pytest.raises(Stopped):
+        run.run_variants("hard", questions, ("routing",), 1, False)
+    client, _ = fake_client(text="hard")
+    monkeypatch.setattr(meter, "make_client", lambda: client)
+    run.run_variants("hard", questions, ("routing",), 1, False, True)
+    assert [r["call_purpose"] for r in read_rows(tmp_path / "hard.csv")] == ["route", "generate"]
+    assert [r["call_purpose"] for r in read_rows(tmp_path / "hard_discarded.csv")] == ["route"]

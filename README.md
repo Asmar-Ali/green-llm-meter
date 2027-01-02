@@ -1,6 +1,29 @@
 # Green LLM Pipeline Meter
 
-How much energy, carbon and money do different versions of one RAG pipeline use, and how good are their answers? Work in progress: the five variants, the judge and a pilot chart are built; the full results are not.
+How much energy, carbon and money do different versions of one RAG pipeline use, and how good are their answers?
+
+## Results
+
+50 questions, 5 variants, 3 runs: 750 answers. Each figure is the median of the three runs. Energy and carbon are estimates, not measurements.
+
+| Variant | Wh per answer | vs baseline | gCO2e | Quality (1–5) |
+|---|---|---|---|---|
+| `baseline` | 2.31 | – | 0.92 | 4.94 |
+| `output_limit` | 0.84 | -64% | 0.34 | 4.94 |
+| `routing` | 1.24 | -46% | 0.49 | 4.98 |
+| `trimming` | 2.01 | -13% | 0.80 | 4.80 |
+| `cache` | 2.22 | -4% | 0.88 | 4.96 |
+
+![Energy and input tokens per answer](results/full_energy.png)
+
+- **Short answers saved the most**, with almost no change in quality.
+- **Routing** sent 81 of 150 questions to the small model, although all were labelled easy. Its saving depends heavily on assumed model sizes.
+- **Trimming** was the only variant with scores below 4. On the 10 harder questions (one run), its quality fell to 3.4, against 4.9 for the others.
+- **The cache** caught 9 of 30 paraphrases, with no false hits.
+
+Full tables: [results/full_summary.md](results/full_summary.md). Read them with the [limits of the meter](#limits-of-the-meter).
+
+Quality is scored by an AI judge. In a hand check of 10 answers, the scores matched the judge's on 9 and differed by one point on the other. The check was not blind, and the judge had given all 10 answers a 4 or 5, so it does not show whether the judge catches wrong answers. See [results/manual_check.md](results/manual_check.md).
 
 ## Run it
 
@@ -19,7 +42,10 @@ uv run python src/judge.py hard
 uv run python src/analyse.py       # chart from the pilot and hard runs
 uv run python src/run.py full      # 50 questions x 5 variants x 3 runs
 uv run python src/judge.py full
+uv run python src/analyse.py full  # tables and both charts
 ```
+
+If a run or judging stops partway (the plan limit, say), add `--resume` to the same command, with the same `--limit` if you used one. Calls that never produced a result are moved to a `_discarded.csv` file and left out of the totals. Do not change questions or settings before resuming.
 
 Model calls go through `claude -p` and count against the plan's usage limits. Keys, tokens and profiles in the shell are not passed on. A run stops if the limit is reached or extra usage starts billing. `cost_usd` in the logs is the API list price, not money spent.
 
