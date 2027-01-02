@@ -99,3 +99,7 @@ File hashes are in `data/corpus/sources.json`. `uv run python src/corpus.py spli
 - Anthropic does not publish model sizes. EcoLogits assumes them, so the ratio between the large and small model is mostly that assumption.
 - Energy and carbon are ranges, not readings.
 - The judge and both generators come from one provider, so the judge may share their blind spots.
+
+## Licence
+
+[MIT](LICENSE), for this project's own work. It does not cover the EU AI Act text in `data/corpus`, or quotations from it elsewhere, which is © European Union and stays under [EUR-Lex's reuse terms](https://eur-lex.europa.eu/content/legal-notice/legal-notice.html).
